@@ -1,3 +1,194 @@
-# Multicore Fusion Timing
-Timing interference in multicore sensor fusion:
-from scheduling metrics to estimation quality.
+# Interference-Aware Real-Time Scheduling on Multicore with XGBoost and Feedback
+
+*CS 424 Real-Time Systems, University of Illinois Urbana-Champaign, Fall 2026*
+*Team: Po-Hung Sung (team lead), Asher Wang, TsungYi Wang*
+
+## The problem
+
+A real-time system has to prove, before it runs, that every task finishes before its deadline. The standard tool is **response-time analysis (RTA)**: given each task's execution time C and period P, it computes the worst-case response time R and checks R ≤ D.
+
+On a multicore processor, that execution time is not fixed. Tasks on different cores share the **L3 cache** and **DRAM bandwidth**. When a neighbor floods the cache, your task's data gets evicted and its memory requests wait in line, so the same task runs slower.
+
+We measure this as the **slowdown**, `s = t_multi / t_solo`: the task's time with busy neighbors divided by its time alone. A slowdown of 1.3 means the task takes 30% longer than it does alone.
+
+Existing approaches handle this in one of two ways:
+
+- **Ignore it** (s = 1). Simple, but the analysis can say a task set is safe when it isn't.
+- **Assume the worst case** for every task. Safe, but most tasks are nowhere near the worst case, so the system rejects task sets it could have run.
+
+Our question: **can we predict each task's own slowdown, and what should the system do when that prediction turns out to be wrong?**
+
+## Our approach
+
+The project has two parts.
+
+**Offline**, once per platform, we measure how real workloads slow down under interference, train an XGBoost model to predict a per-task slowdown, and plug the predictions into RTA to decide whether a task set can be admitted (experiment **E1**).
+
+**At run time**, a feedback cycle measures every finished job, corrects the slowdown estimates, and throttles background work just enough to keep every deadline (experiment **E2**).
+
+## Step 1 (L0): Measuring interference
+
+We wrote a microbenchmark (the *victim*) and timed it alone and with *co-runners* on the other cores. The platform is an Intel laptop with 6 P-cores and 4 E-cores sharing a 20 MB L3 cache, plugged in and in best-performance mode so the CPU frequency stays stable.
+
+There are two kinds of co-runners:
+
+- **Heavy:** random reads over 128 MB. This floods the shared L3 and DRAM.
+- **Light:** works inside 256 KB, so it stays in its own private L2. This is the control.
+
+Solo and co-run measurements are interleaved and we take the median, so frequency drift affects both sides equally. We swept **2,560 configurations**: 8 working-set sizes, 10 access patterns, 4 compute levels, 1 to 9 co-runners, light or heavy. The full sweep takes about 4 hours. The microbenchmark and the sweep script are in [`L0/`](L0/README.md).
+
+## Step 2: Predicting the slowdown
+
+Each measurement becomes one training row. The model sees ten inputs: seven describe the task's own memory behavior, and three describe the interference.
+
+| Input | What it captures |
+|---|---|
+| Working set size | Whether data lives in L2, L3 or DRAM |
+| Access pattern (sequential, strided, gather, pointer chase) | Whether the prefetcher can hide memory latency |
+| Stride | Cache-line and page effects |
+| Memory-level parallelism, number of pointer-chase chains | How many memory requests overlap |
+| Compute iterations, compute ratio | How much computation dilutes memory stalls |
+| Co-runner type (light or heavy) | Whether the co-runners reach the shared L3 and DRAM at all |
+| Number of co-runners | How many cores compete |
+| Co-runner intensity (GB/s) | How hard they press on L3 and DRAM |
+
+The two categorical inputs are one-hot encoded. The data is split 80/20 into 2,048 training rows and 512 test rows, grouped by configuration so the same configuration never appears on both sides. Hyperparameters were chosen by sweeping each one: 450 trees, maximum depth 9, learning rate 0.02.
+
+| Model | MAE | RMSE |
+|---|---|---|
+| **XGBoost** | **0.0357** | **0.0999** |
+| Linear regression | 0.1491 | 0.4668 |
+
+The 512 test-set predictions are the ones used in E1 and E2, so every predicted slowdown in the experiments below comes from data the model never trained on.
+
+## Step 3 (E1): Is the task set schedulable?
+
+We generated **2,800 random task sets** for a 4-core system, the standard way in real-time research:
+
+- Utilization is split among 3–5 tasks per core with **UUniFast**, which gives an unbiased random split.
+- Periods are 10–200 ms, deadlines equal periods, and tasks run under partitioned Rate Monotonic.
+- Each task is matched to one test-set workload measured with 3 heavy co-runners (the other three cores), which gives it a true slowdown and a predicted one.
+- We keep only task sets that are schedulable when running alone, so any later deadline miss comes from interference.
+
+RTA then uses `C_i × s_i` as each task's execution time. We compare its verdict with the truth, which is RTA with the measured slowdown.
+
+![E1 schedulability](data/e1/e1_schedulability.png)
+
+Using the predicted slowdown, the verdict is right for **92.4%** of task sets, compared with 75.9% when interference is ignored and 45.9% with a single worst-case slowdown. But **3.3% are still unsafe**: the analysis says they are fine, and they miss deadlines.
+
+## Step 4 (E2): What if we miss a deadline anyway?
+
+Prediction alone leaves two problems. The model has errors, and it is trained offline, so it cannot see changes at run time, such as a car that starts uploading its driving logs halfway through a trip.
+
+### One knob: the duty cycle d
+
+Besides the real-time tasks, the system runs **best-effort work**: background jobs with no deadline, like logging or uploads. That work is what causes the interference. We control it with a single knob, the **duty cycle d**, the share of time best-effort work is allowed to run (d = 1 is always on, d = 0 is paused).
+
+The goal is the **largest d that keeps all four cores schedulable**: a larger d gives background work more time, a smaller d gives real-time tasks less interference.
+
+### The feedback cycle
+
+Every 100 ms the controller:
+
+1. **Plans:** runs RTA with the current slowdown estimates and picks the largest safe d.
+2. **Throttles:** lets best-effort work run only that share of the time.
+3. **Measures:** reads every finished job's execution time and works out how slow that task really ran.
+4. **Corrects:** updates a per-task correction factor α. If the task ran slower than predicted, α jumps up at once, because underestimating causes misses. If it ran faster, α comes down slowly, because overestimating only wastes some background time.
+
+The model's prediction is only the starting point. Feedback takes it from there.
+
+The evaluation is a **measurement-driven simulation**: the slowdowns come from our hardware measurements, and the scheduling runs in a simulator we wrote, so we can test many task sets under controlled scenarios.
+
+### Three controllers, each adding one thing
+
+To see what each part contributes, we compare:
+
+- **Counting misses:** no model, no estimation. Cut d in half after a deadline miss, and raise it slowly otherwise. This is the same idea as TCP congestion control, and it is the simplest controller that could work.
+- **Feedback without the model:** measures every job, but starts every task at slowdown 1.
+- **Ours:** the same feedback, starting from the model's prediction.
+
+We also show two reference points: prediction only (d set once, never changed) and no throttling at all.
+
+### Results
+
+![Feedback over time](data/e2/e2_timeline.png)
+
+Each column is a scenario: accurate predictions, predictions 20% too low, and the background load jumping 1.5× at 5 seconds. The top row is deadline misses, the bottom row is d.
+
+- **Prediction only** (red) keeps d fixed, so the misses never stop.
+- **Counting misses** (orange) does stop the misses, but it has to miss first to find the limit, so it pushes d down to about 75%.
+- **Both feedback versions** (blue) reach almost zero misses within half a second and keep d at about 86%. When the load jumps at 5 seconds, they lower d on their own.
+
+At 80% utilization per core:
+
+| Controller | Deadline misses | Best-effort time |
+|---|---|---|
+| Prediction only | 1.3% | 91% |
+| Counting misses | 0.10% | 75% |
+| Feedback without the model | 0.11% | 86% |
+| **Ours** | **0.08%** | **86%** |
+
+![Unsafe ratio over time](data/e2/e2_unsafe.png)
+
+The same runs, seen another way: the share of task sets whose current d is actually unsafe. With prediction only, a quarter to half of the task sets stay unsafe for the whole run. With feedback, unsafe states disappear within half a second.
+
+### Why not just count misses?
+
+Counting misses is attractive because it needs no model at all. To give it a fair chance, we swept 15 settings: cutting d by ×0.5, ×0.8 or ×0.9, and raising it by 0.005 to 0.1 every 100 ms.
+
+![Counting misses vs. feedback, all settings](data/e2/e2_pareto.png)
+
+Each panel is one utilization level and one scenario. Further right means more time for best-effort work; lower means fewer misses. So **the bottom right is best**. Each orange point is one setting of the miss counter; the blue star is ours, and the hollow circle is feedback without the model.
+
+Each orange line is a trade-off: tune it to miss less, and you give up best-effort time. **No setting beats ours on both axes in any of the nine panels.** At 80% utilization per core and the same d, counting misses has about 3.5× more misses. The gap is small at 70% utilization and grows with load.
+
+The reason is the signal. A deadline miss only says *yes* or *no*, and it is rare, so the controller has to cross the limit to find it. Measuring every job tells us how close we are to the limit **without crossing it**.
+
+### What does the model add?
+
+In the experiments above, feedback without the model ends up in the same place as ours, because the task set never changes and feedback learns it within half a second. But in a real system, tasks come and go: an app starts, the system switches modes.
+
+So we ran a second experiment where a **new task set arrives every 2 seconds**.
+
+![Task churn](data/e2_churn/churn_timeline.png)
+
+- **Without the model** (light blue, dashed), the controller knows nothing about each new task set, resets d to 1, and misses heavily until it relearns. Look at the spikes at 4 and 8 seconds.
+- **With the model** (dark blue), each new task set starts near the right d, so the spikes are much smaller.
+- **Counting misses** (orange) can't tell task sets apart either. After every change it misses, cuts d, and climbs back slowly, so d slides down to about 50%.
+
+Over the whole run, the model cuts deadline misses by about a third at 80% utilization per core (0.17% vs 0.25%) and by half at 85% (0.14% vs 0.28%). To be fair, this needs reasonably accurate predictions: when they are 20% too low, the advantage disappears.
+
+## Takeaways
+
+- **Per-task prediction** makes the admission decision far more accurate than ignoring interference or assuming the worst case, before anything runs.
+- **Feedback** is what keeps deadlines safe at run time, including when the environment changes.
+- **Measuring every job** beats counting misses: about the same miss rate, with much more time left for background work.
+- **The model** gives feedback a head start, which matters most when tasks keep changing.
+
+## Limitations and future work
+
+- **Simulation.** Slowdowns are measured on hardware, but scheduling is simulated. The next step is a real-time kernel with a bandwidth regulator such as MemGuard or Intel RDT.
+- **Duty-cycle model.** We model throttling as a time-weighted average of interfered and solo speed. It ignores cache warm-up after background work pauses.
+- **Synthetic timing.** Only the slowdown ratio is measured; execution times and periods are generated, as is standard for task set generation.
+- **Energy.** All measurements ran plugged in at maximum performance. Power limits lower the CPU frequency and could change the interference.
+- **Model selection.** Hyperparameters were picked on the same 20% split used for testing, so the reported error is slightly optimistic; a separate validation split would fix this.
+- **One platform.** The model has to be retrained for each chip.
+
+## Running the code
+
+```bash
+# Model: train XGBoost on measurements.csv; writes model/results.csv (test-set predictions)
+#        and slowdown_model.joblib. Run the notebook model/training.ipynb.
+
+# E1: generate task sets and check schedulability
+python e1/generate_data.py model/results.csv --cores 4 --sets 200 --out data/e1
+python e1/rta_e1.py data/e1/tasksets.csv --out data/e1
+
+# E2: feedback cycle, all controllers, plus the miss-counter sweep
+python e2/feedback_e1.py data/e1/tasksets.csv --util 0.7,0.8,0.85 --sets 100 --out data/e2 --sweep
+
+# E2: task churn
+python e2/change_task_every_2s.py data/e1/tasksets.csv --util 0.7,0.8,0.85 --runs 100 --out data/e2_churn
+```
+
+Requirements: Python 3.10+, `numpy`, `pandas`, `matplotlib`, `xgboost`; a C++17 compiler for the microbenchmark (see `L0/README.md`).

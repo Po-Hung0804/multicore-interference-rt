@@ -1,0 +1,7 @@
+__pycache__/
+*.exe
+*.csv
+!model/results.csv
+*.joblib
+L0/data_old/
+data/e2/feedback_unsafe.png

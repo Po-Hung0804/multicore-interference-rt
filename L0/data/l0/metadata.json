@@ -1,0 +1,256 @@
+{
+  "created": "2026-11-05T15:15:53",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "python": "3.13.15",
+  "topology": {
+    "physical_cores": [
+      [
+        0,
+        1
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        4,
+        5
+      ],
+      [
+        6,
+        7
+      ],
+      [
+        8,
+        9
+      ],
+      [
+        10,
+        11
+      ],
+      [
+        12
+      ],
+      [
+        13
+      ],
+      [
+        14
+      ],
+      [
+        15
+      ]
+    ],
+    "caches": [
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 49152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 2,
+        "type": "unified",
+        "size_bytes": 2097152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 49152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 2,
+        "type": "unified",
+        "size_bytes": 2097152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 49152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 2,
+        "type": "unified",
+        "size_bytes": 2097152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 49152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 2,
+        "type": "unified",
+        "size_bytes": 2097152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 49152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 2,
+        "type": "unified",
+        "size_bytes": 2097152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 49152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 2,
+        "type": "unified",
+        "size_bytes": 2097152,
+        "line_bytes": 64,
+        "shared_by_logical": 2
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 1
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 65536,
+        "line_bytes": 64,
+        "shared_by_logical": 1
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 1
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 65536,
+        "line_bytes": 64,
+        "shared_by_logical": 1
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 1
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 65536,
+        "line_bytes": 64,
+        "shared_by_logical": 1
+      },
+      {
+        "level": 1,
+        "type": "data",
+        "size_bytes": 32768,
+        "line_bytes": 64,
+        "shared_by_logical": 1
+      },
+      {
+        "level": 1,
+        "type": "instruction",
+        "size_bytes": 65536,
+        "line_bytes": 64,
+        "shared_by_logical": 1
+      },
+      {
+        "level": 2,
+        "type": "unified",
+        "size_bytes": 4194304,
+        "line_bytes": 64,
+        "shared_by_logical": 4
+      },
+      {
+        "level": 3,
+        "type": "unified",
+        "size_bytes": 20971520,
+        "line_bytes": 64,
+        "shared_by_logical": 16
+      }
+    ],
+    "logical_processors": 16
+  },
+  "settings": {
+    "exe": "microbench.exe",
+    "out": "data/l0",
+    "cores": "2,4,6,8,10,0,12,13,14,15",
+    "reps": 5,
+    "target_ms": 200,
+    "cooldown": 0.5,
+    "seed": 1,
+    "quick": false
+  },
+  "note": "fill in by hand: CPU model, RAM speed and channels, power mode"
+}
