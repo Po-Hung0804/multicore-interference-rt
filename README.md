@@ -192,3 +192,7 @@ python e2/change_task_every_2s.py data/e1/tasksets.csv --util 0.7,0.8,0.85 --run
 ```
 
 Requirements: Python 3.10+, `numpy`, `pandas`, `matplotlib`, `xgboost`; a C++17 compiler for the microbenchmark (see `L0/README.md`).
+
+## License
+
+This project is released under the [MIT License](LICENSE).
