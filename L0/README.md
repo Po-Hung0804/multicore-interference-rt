@@ -2,7 +2,7 @@
 
 ## Files
 - `microbench.cpp`: the microbenchmark (C++17, Windows API; also builds on Linux)
-- `microbench.exe`: prebuilt with MinGW (static, needs no DLLs)
+- `microbench.exe`: not in the repository; build it with the command below
 - `run_grid.py`: sweeps the grid and writes `data/l0/measurements.csv`
 
 ## Steps (Windows)
@@ -13,17 +13,18 @@
    This laptop's L3 is 20 MB. The grid's working sets (256 KB – 256 MB) reach well past it.
 3. Smoke test, about 1 minute: `python run_grid.py --quick`
    Roughly expect, at 128 MB with 9 heavy co-runners: gather and chase K=16 clearly above 1.3, chase K=1 near 1.2; 1 MB rows near 1.0.
-4. Full run, about 3–4 hours: `python run_grid.py`
-   It can be stopped and restarted; finished rows are skipped.
+4. Full run, about 4 hours: `python run_grid.py`
+   It can be stopped and restarted; finished rows are skipped. A folder holds one set of settings: restarting with other `--cores`, `--reps`, `--target-ms` or `--seed` is refused, so pass a new `--out` for those, and on another machine.
 
-To rebuild the exe yourself: `g++ -O2 -std=c++17 microbench.cpp -o microbench.exe`, or MSVC `cl /O2 /EHsc /std:c++17 microbench.cpp`. Never use fast-math.
+To build the exe: `g++ -O2 -std=c++17 microbench.cpp -o microbench.exe`, or MSVC `cl /O2 /EHsc /std:c++17 microbench.cpp`. Never use fast-math.
 
 ## Output columns
 | Column | Role |
 |---|---|
-| working_set_bytes, access_pattern, stride, mlp, compute_ratio, n_corunners, corunner_intensity | the 7 features |
-| slowdown | label = C_multi / C_solo (median of 3 interleaved pairs) |
-| slowdown_std, c_solo_ns, c_multi_ns, compute_iters, chains, corunner_type, accesses, timestamp | for checking and reproducing; never use these as model inputs |
+| working_set_bytes, access_pattern, stride, mlp, compute_ratio, n_corunners, corunner_intensity | model inputs |
+| slowdown | label = C_multi / C_solo (median of 5 interleaved pairs) |
+| compute_iters, chains, corunner_type | also model inputs (settings of the run, known before measuring) |
+| slowdown_std, c_solo_ns, c_multi_ns, accesses, timestamp | for checking and reproducing; never use these as model inputs |
 
 Definitions:
 - `mlp` = how many memory requests one thread can have in flight, as the code allows. For chase it's the number of independent chains K (1, 2, 4, 8, 16). seq, strided, and gather loads don't depend on each other, so the code sets no limit; those rows get `64`, a value above any core's miss buffers, meaning "unbounded". The hardware still caps the real number (about 13 on this laptop, judging by 78 ns ÷ 6 ns).

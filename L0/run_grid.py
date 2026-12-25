@@ -1,9 +1,9 @@
 """
 sweep the L0 parameter grid and write data/L0/measurement.csv
 how to use (from the folder that holds microbencn.exe): 
-    python run_grid.py  # full grid  about 2-3 hours
+    python run_grid.py  # full grid  about 4 hours
     python run_grid.py --quick  # 12 rows, to check everything works
-    python run_grid.py --exe ./microbench --cores 0,1,2,3 # other machine / Linux test
+    python run_grid.py --exe ./microbench --cores 0,1,2,3 --out data/other # other machine / Linux test
 The script is resumable: rows already in measurements.csv are skipped, 
 so you can stop it and start it again 
 
@@ -67,7 +67,7 @@ QUICK = dict(
 
 FIELDS = [
     "run_id",
-    # ---- the 7 features ----
+    # ---- model inputs (with compute_iters, chains, corunner_type below) ----
     "working_set_bytes", "access_pattern", "stride", "mlp", "compute_ratio",
     "n_corunners", "corunner_intensity",
     # ---- label ----
@@ -108,7 +108,7 @@ def main():
                     help="victim core first, then co-runner cores in the order they are filled. "
                          "Default for a 6P+4E Intel laptop: victim on a P-core, co-runners on the "
                          "other 5 P-cores (one logical core each), then the 4 E-cores")
-    ap.add_argument("--reps", type=int, default=3)
+    ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--target-ms", type=float, default=200)
     ap.add_argument("--cooldown", type=float, default=0.5, help="seconds to rest between rows")
     ap.add_argument("--seed", type=int, default=1)
@@ -131,7 +131,15 @@ def main():
  
     # 1) metadata: hardware, OS, settings — goes into threats to validity
     meta_path = out_dir / "metadata.json"
-    if not meta_path.exists():
+    if meta_path.exists():
+        # rows and bandwidths measured with other settings must not be mixed in one folder
+        old = json.loads(meta_path.read_text())["settings"]
+        changed = [f"{k}: {old.get(k)} -> {getattr(a, k)}" for k in ("cores", "reps", "target_ms", "seed")
+                   if old.get(k) != getattr(a, k)]
+        if changed:
+            raise SystemExit(f"{out_dir} was measured with other settings ({'; '.join(changed)}). "
+                             "Use the same settings, or a new folder with --out.")
+    else:
         meta = {
             "created": datetime.now().isoformat(timespec="seconds"),
             "platform": platform.platform(),
@@ -171,13 +179,14 @@ def main():
     grid = list(itertools.product(working_sets, patterns, computes, n_cos, co_types))
     random.Random(a.seed).shuffle(grid)
  
-    done = set()
+    done, last_id = set(), 0
     if csv_path.exists():
         with open(csv_path, newline="") as f:
             for r in csv.DictReader(f):
                 done.add(row_key(int(r["working_set_bytes"]), r["access_pattern"], int(r["stride"]),
                                  int(r["chains"]), int(r["compute_iters"]), int(r["n_corunners"]),
                                  r["corunner_type"]))
+                last_id = max(last_id, int(r["run_id"]))
     todo = [g for g in grid
             if row_key(g[0], g[1][0], g[1][1], g[1][2], g[2], g[3], g[4]) not in done]
     print(f"{len(grid)} rows in grid, {len(done)} already done, {len(todo)} to run")
@@ -187,7 +196,7 @@ def main():
         w = csv.DictWriter(f, fieldnames=FIELDS)
         if new_file:
             w.writeheader()
-        next_id = len(done) + 1
+        next_id = last_id + 1            # not len(done) + 1: noisy rows may have been deleted
         t_start = time.time()
         for i, (ws, (pat, stride, chains), compute, n_co, co_type) in enumerate(todo, 1):
             co_pat, co_ws, co_stride = CORUNNER_TYPES[co_type]
