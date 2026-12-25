@@ -111,12 +111,14 @@ The interval comes from how far off the model was on *other* test rows: the 134 
 |---|---|---|---|---|
 | Prediction only | 92.4% | 3.3% | 4.3% | 0 |
 | **Accept / reject / measure** | **99.0%** | **0.4%** | **0.6%** | **0.42** |
+| Same number of measurements, no intervals | 97.0% | 1.8% | 1.2% | 0.42 |
 | ... measuring the largest prediction first | 99.2% | 0.3% | 0.5% | 1.24 |
 | ... measuring a random task | 98.9% | 0.5% | 0.6% | 2.03 |
 | ... without the model (measured quantiles only) | 99.4% | 0.6% | 0.0% | 1.43 |
 | ... with a plain ±10% interval | 98.0% | 1.8% | 0.2% | 0.56 |
 | ... with one interval for all workloads | 96.4% | 3.4% | 0.2% | 0.23 |
 
+- **Part of the gain is simply measuring.** Spending the same measurements on the sets closest to the limit, without intervals, already gives 97.0%. The intervals add the rest and cut the unsafe verdicts from 1.8% to 0.4%.
 - **Most sets need no measurement.** 76% are decided right away. The hard ones, at 80–90% utilization, need 1 to 1.5 measurements on average.
 - **Choosing the right task matters.** Picking by influence needs about a third of the measurements of picking the largest prediction.
 - **The model saves measurements, not accuracy.** Without it the verdicts are about as good, but cost 3.4× more measurements.
@@ -125,6 +127,7 @@ What this does not show:
 
 - **It is not a guarantee.** The calibration rows have other co-runner counts, and the bounds hold per task, not per task set. Resampling the workloads gives 93–100% correct and 0–7% unsafe (95% bootstrap range); the gain over prediction only is 2 to 10 points.
 - **It does not extrapolate.** For 9 co-runners, calibrated on 3 and 5, 11% of the sets are still unsafe. Calibrate on co-runner counts on both sides of the one you run with.
+- **It depends on how wide the intervals are.** Our 90% bounds give 0.4% unsafe; 80% bounds give 3.1%, and 95% bounds 0.1% with 0.62 measurements per set.
 - **Measuring is idealised.** It returns the same slowdown that defines the truth. With 3% measurement noise the verdict is right for 97.7% and unsafe for 0.9%.
 - **The saving is per new task set.** The same 62 workloads repeat across our task sets, so a system that remembers its measurements would end up measuring almost all of them.
 - **We chose the two workload groups after seeing where the predictions failed.** The rule has a hardware reason, and the calibration rows show the same pattern, but it needs a test on fresh data.
@@ -227,7 +230,7 @@ So a typical value (the mean) gives a bit less than half of the model's head sta
 
 ### Extra care only for new tasks
 
-The weak moment is right after a change, before a new task has been measured. So we add a **safety margin that depends on what we know**: 20% on top of the estimate until a task's first measurement, then 3%, which covers the run-to-run noise we simulate.
+The weak moment is right after a change, before a new task has been measured. So we add a **safety margin that depends on what we know**: 20% on top of the estimate until a task's first measurement, then 3%, which matches the run-to-run noise we simulate. We picked both numbers by hand, on the same 62 workloads; the other settings we tried gave similar gains.
 
 The simple alternative is one margin for every task, all the time. Any margin lowers misses by lowering d, so the fair question is who misses less *at the same d*.
 
@@ -242,19 +245,19 @@ The grey line is one margin for all tasks (none, 3%, 5%, 10%). Our star is below
 | **20% for new tasks, then 3%** | **0.010% (0.916)** | **0.026% (0.770)** | **0.012% (0.637)** |
 | The same, without the model (90th percentile) | 0.020% (0.912) | 0.044% (0.755) | 0.030% (0.610) |
 
-- **Compared with one margin for all tasks at the same d**, misses fall by about half at 70% and 80% utilization and by three quarters at 85%. With predictions 20% too low the gain is larger.
-- **The model now clearly helps.** With this margin, starting from its predictions gives both fewer misses and a higher d than starting from the 90th percentile, at every utilization and in both scenarios.
+- **Compared with one margin for all tasks at the same d**, misses fall by about half. At 85% the cut is three quarters in this run, but about half on other task sets we drew. With predictions 20% too low the gain is larger.
+- **The model now clearly helps.** With this margin, starting from its predictions gives both fewer misses and a higher d than starting from the 90th percentile, at every utilization and in both scenarios of this run. On other task sets at 85%, only the higher d was clear.
 - **It is not free.** Compared with no margin, d drops by 0.02 to 0.08.
-- **It only helps when tasks change.** When the task set stays the same, tasks are new only once, and our checks found little or no gain. We also set the 3% to match the simulated noise; a real system would have to measure it.
+- **It only helps when tasks change.** When the task set stays the same, tasks are new only once, and we found little or no gain there or when the load jumps (code not included here). A real system would also have to measure its own noise to choose the 3%.
 
 ## Takeaways
 
 - **Per-task prediction** makes the admission decision more accurate than ignoring interference (92% vs 76% correct), assuming the worst case (46%), or using one average slowdown (88%), before anything runs.
-- **Knowing when the model is unsure** helps more than a better single number: measuring 0.42 of 16 tasks per set raises correct verdicts from 92% to 99%.
+- **Measuring the few tasks that decide the verdict** raises correct verdicts from 92% to 99%, at 0.42 of 16 tasks per new task set.
 - **Feedback** is what brings deadline misses close to zero at run time, including when the environment changes.
 - **Measuring every job** beats counting misses: at high load, about the same miss rate with much more time left for background work.
-- **The model** gives feedback a head start, which matters most when tasks keep changing. A cautious constant gets close to it, unless new tasks also get a safety margin: then the model wins on both misses and background time.
-- **Being careful only with what has not been measured yet** beats being a little careful with everything: about half the misses, or fewer, for the same background time when tasks change.
+- **The model** gives feedback a head start, which matters most when tasks keep changing. A cautious constant gets close to it, unless new tasks also get a safety margin: then the model does better.
+- **Being careful only with what has not been measured yet** beats being a little careful with everything, when combined with the model's predictions: about half the misses for the same background time when tasks change.
 
 ## Related work
 
@@ -264,7 +267,7 @@ Each building block here has a precedent. What we add is the combination, and me
 - **Interference inside the analysis.** [Davis, Griffin and Bate](https://doi.org/10.1007/s11241-022-09377-8) (Real-Time Systems, 2022) build the stress and sensitivity of tasks into multicore schedulability analysis. Our slowdowns are measured medians, not bounds.
 - **Throttling best-effort work at run time.** [Aghilinasab et al.](https://par.nsf.gov/servlets/purl/10267567) (EMSOFT 2020) recompute the largest best-effort memory budget that keeps a GPU kernel on time. [Bubble-Flux](https://www.jasonmars.org/wp-content/uploads/2020/05/2508148.2485974.pdf) (Yang et al., ISCA 2013) pauses batch jobs for part of the time in datacentres and corrects predictions online. We plan the duty cycle with RTA over whole task sets.
 - **Why miss counting is a weak signal.** [Lu et al.](https://www.cis.upenn.edu/~lee/04cis700/papers/LSTS02.pdf) (Real-Time Systems, 2002) showed that the miss ratio saturates at zero below the limit, so it cannot tell a controller how much room is left.
-- **Prediction with uncertainty.** [Huang et al.](https://arxiv.org/abs/2503.06428) (2025) put conformal bounds on run times under interference, and [MPORA](https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.ECRTS.2026.17) (ECRTS 2026) uses conformal prediction to allocate cache and bandwidth to real-time tasks. We use intervals to decide *which task to measure* before admission. We did not find this in earlier work, but our search was not exhaustive.
+- **Prediction with uncertainty.** [Huang et al.](https://arxiv.org/abs/2503.06428) (MLSys 2025) put conformal bounds on run times under interference, and [MPORA](https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.ECRTS.2026.17) (ECRTS 2026) uses conformal prediction to allocate cache and bandwidth to real-time tasks. We use intervals to decide *which task to measure* before admission. We did not find this in earlier work, but our search was not exhaustive.
 
 ## Limitations and future work
 
@@ -272,9 +275,9 @@ Each building block here has a precedent. What we add is the combination, and me
 - **Duty-cycle model.** We model throttling as a time-weighted average of interfered and solo speed. It ignores cache warm-up after background work pauses.
 - **Where interference comes from.** We assume it comes only from best-effort work, and that it stops when that work is paused. Interference between the real-time tasks themselves, and cache reloads after preemption, are not modelled.
 - **Known execution times.** The controller knows each task's solo time exactly and every job runs for exactly that long. With real variation, a short job would look like a low slowdown.
-- **No safety margin.** The measured slowdown is a median, not a worst case, so "unsafe" in E1 means unsafe at the median slowdown. The simulator adds 3% random jitter per job while RTA assumes none. This jitter causes most of the misses that remain after start-up. A margin on s removes many of them at the cost of a lower d.
+- **No safety margin in E1 and the main E2 runs.** The measured slowdown is a median, not a worst case, so "unsafe" in E1 means unsafe at the median slowdown. The simulator adds 3% random jitter per job while RTA assumes none. This jitter causes most of the misses that remain after start-up. A margin on s removes many of them at the cost of a lower d.
 - **Very low d.** Below d = 0.2 the controller can raise its estimates after a miss but no longer lowers them, because interference is too weak to measure. A task set whose slowdown is overestimated can stay throttled more than it needs.
-- **Faster reaction.** We also tried pausing background work only when a job is about to run out of time. It looks strong in simulation, but it did worse than our controller once 10% of the interference lingered after a pause. That has to be measured on hardware first.
+- **Faster reaction.** We also tried pausing background work only when a job is about to run out of time. It looks strong in simulation, but it did worse than our controller once 10% of the interference lingered after a pause (code not included here). That has to be measured on hardware first.
 - **Synthetic timing.** Only the slowdown ratio is measured; execution times and periods are generated, as is standard for task set generation.
 - **Energy.** All measurements ran plugged in at maximum performance. Power limits lower the CPU frequency and could change the interference.
 - **Model selection.** Hyperparameters were picked on the same 20% split used for testing, so the reported error is slightly optimistic; a separate validation split would fix this.

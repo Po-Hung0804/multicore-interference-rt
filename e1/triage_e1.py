@@ -79,9 +79,9 @@ def conformal_bounds(cal, pool, cal_group, pool_group, level=LEVEL, use_model=Tr
         base = c["pred"].to_numpy() if use_model else 1.0
         ratio = np.sort(c["true"].to_numpy() / base)
         n = len(ratio)
-        up, down = math.ceil((n + 1) * level), math.floor((n + 1) * (1 - level))
+        up, down = math.ceil((n + 1) * level), math.floor((n + 1) * (1 - level) + 1e-9)
         if up > n or down < 1:
-            raise SystemExit(f"only {n} calibration rows in a group: too few for level {level}")
+            raise ValueError(f"only {n} calibration rows in a group: too few for level {level}")
         m = pool_group == k
         base = pool["pred"].to_numpy()[m] if use_model else 1.0
         lo[m], hi[m] = np.maximum(1.0, base * ratio[down - 1]), np.maximum(1.0, base * ratio[up - 1])
@@ -132,6 +132,23 @@ def triage(sets, true, pred, lo, hi, rule="influence", noise=0.0, seed=0, known=
     return np.array(verdicts), np.array(counts)
 
 
+def one_measurement(sets, true, pred, budget):
+    """Same number of measurements without intervals: spend one each on the `budget` task sets whose
+    point prediction is closest to the schedulability limit, on the task that loads the critical point most."""
+    verdicts = point_verdicts(sets, pred)
+    load = np.array([(A @ pred[w]).min(axis=1).max() for A, w in sets])
+    counts = np.zeros(len(sets), dtype=int)
+    for k in np.argsort(np.abs(np.log(load)), kind="stable")[:budget]:
+        A, w = sets[k]
+        s = pred[w].copy()
+        demand = A @ s
+        i = demand.min(axis=1).argmax()
+        j = int((A[i, demand[i].argmin()] * s).argmax())
+        s[j] = true[w[j]]
+        verdicts[k], counts[k] = schedulable(A, s), 1
+    return verdicts, counts
+
+
 def rates(verdict, truth):
     return {"correct_%": 100 * (verdict == truth).mean(), "unsafe_%": 100 * (verdict & ~truth).mean(),
             "pessimistic_%": 100 * (~verdict & truth).mean()}
@@ -177,6 +194,8 @@ def main():
     counts = sorted(heavy["n_corunners"].unique())
     near = [max((c for c in counts if c < n_co), default=None), min((c for c in counts if c > n_co), default=None)]
     cal = heavy[heavy["n_corunners"].isin([c for c in near if c is not None])].reset_index(drop=True)
+    if None in near:
+        print("WARNING: no calibration rows on one side of this co-runner count; the bounds will be unreliable")
     index = {r: i for i, r in enumerate(pool["run_id"])}
     if not set(df["run_id"]) <= set(index):
         raise SystemExit("the task sets use rows that are not in the heavy pool of results.csv")
@@ -190,7 +209,10 @@ def main():
           f"{[int(c) for c in near if c is not None]} co-runners; hard group: {l2 >> 20} MB < working set <= {l3 >> 20} MB")
 
     cg, pg = between_l2_and_l3(cal, l2, l3), between_l2_and_l3(pool, l2, l3)
-    lo, hi = conformal_bounds(cal, pool, cg, pg, a.level)
+    try:
+        lo, hi = conformal_bounds(cal, pool, cg, pg, a.level)
+    except ValueError as e:
+        raise SystemExit(e)
     one_c, one_p = np.zeros(len(cal)), np.zeros(len(pool))
     print(f"coverage on the task sets' workloads: upper bound {100 * (true <= hi).mean():.0f}%, "
           f"lower bound {100 * (true >= lo).mean():.0f}% (target {100 * a.level:.0f}%)")
@@ -206,11 +228,17 @@ def main():
     add("upper bound only", point_verdicts(sets, hi), none)
     main_v, main_n = triage(sets, true, pred, lo, hi)
     add("triage", main_v, main_n)
+    add("same measurements, no intervals", *one_measurement(sets, true, pred, int(main_n.sum())))
     add("triage, largest prediction first", *triage(sets, true, pred, lo, hi, "largest prediction"))
     add("triage, random task", *triage(sets, true, pred, lo, hi, "random", seed=a.seed))
     add("triage, one group", *triage(sets, true, pred, *conformal_bounds(cal, pool, one_c, one_p, a.level)))
     add("triage, prediction +-10%", *triage(sets, true, pred, np.maximum(1.0, 0.9 * pred), 1.1 * pred))
     add("triage, no model", *triage(sets, true, pred, *conformal_bounds(cal, pool, cg, pg, a.level, use_model=False)))
+    for level in (0.8, 0.95):
+        try:
+            add(f"triage, {100 * level:.0f}% bounds", *triage(sets, true, pred, *conformal_bounds(cal, pool, cg, pg, level)))
+        except ValueError as e:
+            print(f"skipped {level}: {e}")
     noisy = [triage(sets, true, pred, lo, hi, noise=NOISE, seed=a.seed + k) for k in range(NOISE_SEEDS)]
     r = pd.DataFrame([{**rates(v, truth), "measured_per_set": n.mean(),
                        "sets_without_measuring_%": 100 * (n == 0).mean()} for v, n in noisy])
@@ -230,6 +258,12 @@ def main():
     print("\n== by utilization ==")
     print(by_u.round(2).to_string(index=False))
 
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    summary.round(4).to_csv(out / "triage_summary.csv", index=False)
+    by_u.round(4).to_csv(out / "triage_by_u.csv", index=False)
+    print(f"\nwrote {out / 'triage_summary.csv'} and {out / 'triage_by_u.csv'}")
+
     rng = np.random.default_rng(a.seed)
     print("\n== same method, other co-runner counts (task sets redrawn from those rows) ==")
     for n, near_n in [(1, [3, 5]), (5, [1, 3]), (9, [3, 5])]:
@@ -237,7 +271,11 @@ def main():
         c = heavy[heavy["n_corunners"].isin(near_n)].reset_index(drop=True)
         if len(p) == 0 or len(c) == 0:
             continue
-        plain, tri = compare(c, p, [(A, rng.integers(0, len(p), len(w))) for A, w in sets], l2, l3, a.level)
+        try:
+            plain, tri = compare(c, p, [(A, rng.integers(0, len(p), len(w))) for A, w in sets], l2, l3, a.level)
+        except ValueError as e:
+            print(f"{n} co-runners: skipped, {e}")
+            continue
         print(f"{n} co-runners, calibrated on {near_n}: correct {plain['correct_%']:.1f} -> {tri['correct_%']:.1f}%, "
               f"unsafe {plain['unsafe_%']:.1f} -> {tri['unsafe_%']:.1f}%, {tri['measured']:.2f} measured per set")
 
@@ -246,19 +284,18 @@ def main():
         for _ in range(a.bootstrap):
             p = pool.iloc[rng.integers(0, len(pool), len(pool))].reset_index(drop=True)
             c = cal.iloc[rng.integers(0, len(cal), len(cal))].reset_index(drop=True)
-            plain, tri = compare(c, p, [(A, rng.integers(0, len(p), len(w))) for A, w in sub], l2, l3, a.level)
+            try:
+                plain, tri = compare(c, p, [(A, rng.integers(0, len(p), len(w))) for A, w in sub], l2, l3, a.level)
+            except ValueError:              # too few calibration rows of one group in this draw
+                continue
             draws.append({**{f"prediction {k}": v for k, v in plain.items()}, **{f"triage {k}": v for k, v in tri.items()},
                           "gain in correct_%": tri["correct_%"] - plain["correct_%"]})
+        if not draws:
+            raise SystemExit("bootstrap skipped: every draw had too few calibration rows")
         q = pd.DataFrame(draws).quantile([0.025, 0.5, 0.975]).T
         q.columns = ["2.5%", "median", "97.5%"]
-        print(f"\n== {a.bootstrap} bootstrap draws of the workloads and calibration rows, {len(sub)} task sets each ==")
+        print(f"\n== {len(draws)} bootstrap draws of the workloads and calibration rows, {len(sub)} task sets each ==")
         print(q.round(2).to_string())
-
-    out = Path(a.out)
-    out.mkdir(parents=True, exist_ok=True)
-    summary.round(4).to_csv(out / "triage_summary.csv", index=False)
-    by_u.round(4).to_csv(out / "triage_by_u.csv", index=False)
-    print(f"\nwrote {out / 'triage_summary.csv'} and {out / 'triage_by_u.csv'}")
 
     try:
         import matplotlib

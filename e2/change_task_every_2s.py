@@ -24,7 +24,7 @@ from feedback_e1 import (s_eff, plan_d, load_sets, start_estimates, slowdown_con
                          AIMD_UP, AIMD_DOWN, COLORS)
 
 SWITCH = 2.0
-NEW, KNOWN = 1.20, 1.03          # KNOWN covers the simulated run-to-run noise (JITTER = 3%)
+NEW, KNOWN = 1.20, 1.03          # chosen by hand; KNOWN matches the simulated noise (JITTER = 3%)
 MARGINS = {  # policy -> (policy it extends, margin before the first measurement, margin after it)
     "ff_x1.03": ("ff_L1", 1.03, 1.03), "ff_x1.05": ("ff_L1", 1.05, 1.05), "ff_x1.10": ("ff_L1", 1.10, 1.10),
     "ff_new": ("ff_L1", NEW, KNOWN), "fb_p90_new": ("fb_p90", NEW, KNOWN)}
@@ -153,7 +153,7 @@ def against_uniform(miss, duty, u, sc, policy):
     d = duty[(u, sc, policy)].mean()
     for a, b in zip(UNIFORM, UNIFORM[1:]):
         da, db = duty[(u, sc, a)].mean(), duty[(u, sc, b)].mean()
-        if db <= d <= da:
+        if db <= d <= da and da > db:
             w = (da - d) / (da - db)
             return miss[(u, sc, policy)] - ((1 - w) * miss[(u, sc, a)] + w * miss[(u, sc, b)])
     return None
