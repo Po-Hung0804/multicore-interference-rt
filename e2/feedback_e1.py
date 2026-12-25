@@ -16,10 +16,10 @@ System being simulated
     the best-effort work runs a fraction d of the time and sleep the rest.
     best-effort work: no deadline, runs when resources are free (e.g. logging, file compression)
 
-The feedback cycle (anser to "if we miss deadline, what do we do?")
+The feedback cycle (answer to "if we miss deadline, what do we do?")
     1. feedforward : pick d with RTA, using the model's predicted slowdown
     2. measure : every finished job tells us how slow that task really ran
-    3. correct : Level 1 updates that task's correction facto alpha_i
+    3. correct : Level 1 updates that task's correction factor alpha_i
                  (fast when the prediction was too low, slow when too high)
     4. re-plan : every control tick (100 ms) re-run RTA on all cores with alpha_i * spred
                  and take the largest d it accepts
@@ -40,11 +40,18 @@ Policies
     no_throttle    d=1 always (= ignore interference)
     static_worst   d from RTA with one worst-case slowdown for every task, never changed
     ff_only        d from RTA with the predictions, never changed (open loop)
+    miss_aimd      no model, no estimation: cut d after a deadline miss, raise it slowly otherwise
+    fb_only        Level 1 without the model: every task starts at slowdown 1
+    fb_mean        Level 1 without the model: every task starts at the mean measured slowdown
+    fb_p90         Level 1 without the model: every task starts at the 90th percentile
+                   (fb_mean / fb_p90 take their constant from the evaluated tasks themselves,
+                   which favours these two baselines)
     ff_L1          predictions + Level 1 (per-task correction)  (main proposal)
 
 Scenarios
     1_accurate  prediction used as they are
-    2_underestimate    every prediction 20% too low 
+    2_underestimate    the predicted interference (s - 1) is 20% too low. Scaling s itself would push
+                       most predictions to 1, i.e. remove the model instead of making it wrong
     3_load_jump     best-effort load grows 1.5x at t=5s (the environment changes)
     
 """
@@ -60,18 +67,20 @@ TICK=0.1
 JITTER=0.03
 HORIZON=10.0
 START = 0.5 
-POLICIES = ["no_throttle", "static_worst", "ff_only", "miss_aimd", "fb_only", "ff_L1"]
+POLICIES = ["no_throttle", "static_worst", "ff_only", "miss_aimd", "fb_only", "fb_mean", "fb_p90", "ff_L1"]
 SCENARIOS = {
     "1_accurate": "predictions used as they are",
-    "2_underestimate": "every prediction is 20% too low",
+    "2_underestimate": "predicted interference is 20% too low",
     "3_load_jump": "best-effort load grows 1.5x at t = 5 s",
 }
 
+USE_L1 = ("ff_L1", "fb_only", "fb_mean", "fb_p90")   # policies that learn from every job
 AIMD_UP, AIMD_DOWN = 0.005, 0.5
 SWEEP_UP = [0.005, 0.01, 0.02, 0.05, 0.1]
 SWEEP_DOWN = [0.5, 0.8, 0.9]
 COLORS = {"no_throttle": "grey", "static_worst": "black", "ff_only": "#d62728",
-          "miss_aimd": "#e69f00", "fb_only": "#9ecae1", "ff_L1": "#1f77b4"}
+          "miss_aimd": "#e69f00", "fb_only": "#9ecae1",
+          "fb_mean": "#74c476", "fb_p90": "#9467bd", "ff_L1": "#1f77b4"}
 
 def s_eff(s_on, d):
     return 1.0 / (d / s_on + (1.0 - d))
@@ -97,15 +106,26 @@ def plan_d(cores, s_on):
             return float(d)
     return 0.0
 
-def simulate(cores, policy, scenario, s_worst, rng, aimd_up=AIMD_UP, aimd_down=AIMD_DOWN):
-    """Run all cores together for HORIZON seconds under one policy. Returns miss ratio, mean d, timeline."""
-    use_l1 = policy in ("ff_L1", "fb_only")
-    s_true = [[t["s_true"] for t in ts] for ts in cores]
+def slowdown_constants(df):
+    """The constants the model-free baselines use, from the measured slowdowns of all tasks."""
+    return {"fb_mean": float(df["s_true"].mean()), "fb_p90": float(df["s_true"].quantile(0.9))}
+
+def start_estimates(cores, policy, scenario, s_const):
+    """Slowdown each task is assumed to have before any job has been measured."""
+    if policy == "fb_only":                    # no model: start from 'no interference'
+        return [[1.0] * len(ts) for ts in cores]
+    if policy in s_const:                      # no model: one constant for every task
+        return [[s_const[policy]] * len(ts) for ts in cores]
     s_pred = [[max(1.0, t["s_pred"]) for t in ts] for ts in cores]
     if scenario == "2_underestimate":
-        s_pred = [[max(1.0, 0.8 * s) for s in ss] for ss in s_pred]
-    if policy == "fb_only":                    # no model: start from 'no interference'
-        s_pred = [[1.0] * len(ts) for ts in cores]
+        s_pred = [[1.0 + 0.8 * (s - 1.0) for s in ss] for ss in s_pred]
+    return s_pred
+
+def simulate(cores, policy, scenario, s_worst, s_const, rng, aimd_up=AIMD_UP, aimd_down=AIMD_DOWN):
+    """Run all cores together for HORIZON seconds under one policy. Returns miss ratio, mean d, timeline."""
+    use_l1 = policy in USE_L1
+    s_true = [[t["s_true"] for t in ts] for ts in cores]
+    s_pred = start_estimates(cores, policy, scenario, s_const)
     alpha = [[1.0] * len(ts) for ts in cores]
 
     def load(t):
@@ -115,7 +135,7 @@ def simulate(cores, policy, scenario, s_worst, rng, aimd_up=AIMD_UP, aimd_down=A
 
     def truth_ok(dd, t):
         """Ground truth: would RTA with the real slowdowns accept duty cycle dd right now?"""
-        key = (round(dd, 2), load(t))
+        key = (dd, load(t))
         if key not in truth_cache:
             truth_cache[key] = all(
                 rta_core(ts, [s_eff(max(1.0, 1.0 + (s - 1.0) * key[1]), dd) for s in ss])
@@ -236,7 +256,7 @@ def load_sets(df, pred_col):
         out[sid] = (g["U_per_core"].iloc[0], cores)
     return out
 
-def run_sweep(utils, chosen_by_u, s_worst, seed, summary, out):
+def run_sweep(utils, chosen_by_u, s_worst, s_const, seed, summary, out):
     """Every miss-counter setting vs ff_L1 and fb_only: does any setting beat estimation?"""
     rows = []
     for u in utils:
@@ -244,7 +264,7 @@ def run_sweep(utils, chosen_by_u, s_worst, seed, summary, out):
         for sc in SCENARIOS:
             for up in SWEEP_UP:
                 for down in SWEEP_DOWN:
-                    res = [simulate(c, "miss_aimd", sc, s_worst, np.random.default_rng(seed + k), up, down)
+                    res = [simulate(c, "miss_aimd", sc, s_worst, s_const, np.random.default_rng(seed + k), up, down)
                            for k, c in enumerate(chosen)]
                     rows.append({"U_per_core": u, "scenario": sc, "up": up, "down": down,
                                  "miss_ratio_%": 100 * np.mean([r["miss_ratio"] for r in res]),
@@ -318,10 +338,12 @@ def main():
     pred_col = a.pred or next(c for c in df.columns
                               if c.startswith("predicted") or (c.startswith("s_") and c != "s_true"))
     s_worst = float(df["s_true"].max())
+    s_const = slowdown_constants(df)
     utils = [round(float(u), 2) for u in a.util.split(",")]
     sets = load_sets(df[df["U_per_core"].round(2).isin(utils)], pred_col)
     m = len(next(iter(sets.values()))[1])
-    print(f"{a.tasksets}: {m} cores, prediction column '{pred_col}', worst measured slowdown {s_worst:.2f}")
+    print(f"{a.tasksets}: {m} cores, prediction column '{pred_col}', worst measured slowdown {s_worst:.2f}, "
+          f"constants: " + ", ".join(f"{k} {v:.3f}" for k, v in s_const.items()))
 
     rows, lines, chosen_by_u = [], {}, {}
     for u in utils:
@@ -330,7 +352,7 @@ def main():
         print(f"\nU_per_core = {u}: {len(chosen)} task sets x {len(POLICIES)} policies x {len(SCENARIOS)} scenarios")
         for sc in SCENARIOS:
             for pol in POLICIES:
-                res = [simulate(c, pol, sc, s_worst, np.random.default_rng(a.seed + k))
+                res = [simulate(c, pol, sc, s_worst, s_const, np.random.default_rng(a.seed + k))
                        for k, c in enumerate(chosen)]
                 rows.append({"U_per_core": u, "scenario": sc, "policy": pol,
                              "miss_ratio_%": 100 * np.mean([r["miss_ratio"] for r in res]),
@@ -389,7 +411,7 @@ def main():
         # unsafe ratio over time: share of task sets whose current d the real slowdowns reject
         fig, axes = plt.subplots(1, len(SCENARIOS), figsize=(13, 4), sharey=True)
         for k, sc in enumerate(SCENARIOS):
-            for pol in POLICIES:
+            for pol in ["static_worst", *show]:
                 tt, _, _, uu = lines[(u, sc, pol)]
                 style = {"linestyle": "--"} if pol == "fb_only" else {}
                 axes[k].plot(tt, uu, label=pol, linewidth=1.6, color=COLORS[pol], **style)
@@ -410,7 +432,7 @@ def main():
 
     if a.sweep:
         print(f"\nsweeping {len(SWEEP_UP) * len(SWEEP_DOWN)} miss-counter settings ...")
-        run_sweep(utils, chosen_by_u, s_worst, a.seed, summary, out)
+        run_sweep(utils, chosen_by_u, s_worst, s_const, a.seed, summary, out)
 
 
 if __name__ == "__main__":

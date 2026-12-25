@@ -4,11 +4,12 @@ Question: does the prediction help more when the system keeps changing?
     Every SWITCH s the running task set is replaced by a different one (same U).
     ff_L1 / ff_only plan d for the new tasks from the model's predictions;
     fb_only starts the new tasks from s = 1 and has to learn them from jobs again;
+    fb_mean / fb_p90 start them from one constant (mean / 90th percentile measured slowdown);
     miss_aimd does not know about tasks and simply keeps its current d.
     Jobs of the old task set still running at a switch are dropped (not counted).
 
 Usage:
-    python e2/churn_e2.py data/e1/tasksets.csv --util 0.7,0.8,0.85 --runs 100 --out data/e2_churn
+    python e2/change_task_every_2s.py data/e1/tasksets.csv --util 0.7,0.8,0.85 --runs 100 --out data/e2_churn
 """
 import argparse
 from pathlib import Path
@@ -16,18 +17,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from feedback_e1 import (s_eff, rta_core, plan_d, load_sets, TICK, JITTER, HORIZON,
+from feedback_e1 import (s_eff, plan_d, load_sets, start_estimates, slowdown_constants, USE_L1, TICK, JITTER, HORIZON,
                          AIMD_UP, AIMD_DOWN, COLORS)
 
 SWITCH = 2.0
-POLICIES = ["no_throttle", "static_worst", "ff_only", "miss_aimd", "fb_only", "ff_L1"]
+POLICIES = ["no_throttle", "static_worst", "ff_only", "miss_aimd", "fb_only", "fb_mean", "fb_p90", "ff_L1"]
 SCENARIOS = {"1_accurate": "predictions used as they are",
-             "2_underestimate": "every prediction is 20% too low"}
+             "2_underestimate": "predicted interference is 20% too low"}
 
 
-def simulate_churn(sequence, policy, scenario, s_worst, rng):
+def simulate_churn(sequence, policy, scenario, s_worst, s_const, rng):
     """sequence: list of task sets (each a list of cores); one per SWITCH-second segment."""
-    use_l1 = policy in ("ff_L1", "fb_only")
+    use_l1 = policy in USE_L1
     m = len(sequence[0])
     d = 1.0
     releases = misses = 0
@@ -39,11 +40,7 @@ def simulate_churn(sequence, policy, scenario, s_worst, rng):
     for seg, cores in enumerate(sequence):
         t_end = min(HORIZON, (seg + 1) * SWITCH)
         s_true = [[x["s_true"] for x in ts] for ts in cores]
-        s_pred = [[max(1.0, x["s_pred"]) for x in ts] for ts in cores]
-        if scenario == "2_underestimate":
-            s_pred = [[max(1.0, 0.8 * s) for s in ss] for ss in s_pred]
-        if policy == "fb_only":
-            s_pred = [[1.0] * len(ts) for ts in cores]
+        s_pred = start_estimates(cores, policy, scenario, s_const)
         alpha = [[1.0] * len(ts) for ts in cores]
 
         # what each policy does when the new task set arrives
@@ -51,7 +48,7 @@ def simulate_churn(sequence, policy, scenario, s_worst, rng):
             d = 1.0
         elif policy == "static_worst":
             d = plan_d(cores, [[s_worst] * len(ts) for ts in cores])
-        elif policy in ("ff_only", "ff_L1", "fb_only"):
+        elif policy == "ff_only" or use_l1:
             d = plan_d(cores, s_pred)
         # miss_aimd: keeps its current d
 
@@ -147,9 +144,10 @@ def main():
 
     df = pd.read_csv(a.tasksets)
     s_worst = float(df["s_true"].max())
+    s_const = slowdown_constants(df)
     utils = [round(float(u), 2) for u in a.util.split(",")]
     n_seg = int(round(HORIZON / SWITCH))
-    rows, lines = [], {}
+    rows, lines, miss = [], {}, {}
     for u in utils:
         pool = [c for (uu, c) in load_sets(df[df["U_per_core"].round(2) == u], a.pred).values()]
         pick = np.random.default_rng(a.seed)
@@ -157,8 +155,9 @@ def main():
         print(f"U = {u}: {a.runs} runs x {n_seg} task sets each (new set every {SWITCH} s)")
         for sc in SCENARIOS:
             for pol in POLICIES:
-                res = [simulate_churn(s, pol, sc, s_worst, np.random.default_rng(a.seed + k))
+                res = [simulate_churn(s, pol, sc, s_worst, s_const, np.random.default_rng(a.seed + k))
                        for k, s in enumerate(seqs)]
+                miss[(u, sc, pol)] = np.array([100 * r["miss_ratio"] for r in res])
                 rows.append({"U_per_core": u, "scenario": sc, "policy": pol,
                              "miss_ratio_%": 100 * np.mean([r["miss_ratio"] for r in res]),
                              "miss_after_switch_%": 100 * np.mean([r["start_miss_ratio"] for r in res]),
@@ -176,6 +175,10 @@ def main():
             print(f"\n== U = {u}, {sc}, new task set every {SWITCH} s ==")
             print(summary[(summary.U_per_core == u) & (summary.scenario == sc)]
                   .drop(columns=["U_per_core", "scenario"]).round(3).to_string(index=False))
+            for pol in ["fb_only", "fb_mean", "fb_p90"]:       # same runs, so compare them pairwise
+                diff = miss[(u, sc, pol)] - miss[(u, sc, "ff_L1")]
+                print(f"  {pol} - ff_L1: {diff.mean():+.3f} +- "
+                      f"{1.96 * diff.std(ddof=1) / len(diff) ** 0.5:.3f} points of miss ratio (95% CI)")
 
     try:
         import matplotlib
@@ -183,7 +186,7 @@ def main():
         import matplotlib.pyplot as plt
         u = utils[len(utils) // 2]
         fig, axes = plt.subplots(2, 1, figsize=(11, 6.5), sharex=True)
-        for pol in ["ff_only", "miss_aimd", "fb_only", "ff_L1"]:
+        for pol in ["ff_only", "miss_aimd", "fb_only", "fb_mean", "fb_p90", "ff_L1"]:
             tt, dd, mm = lines[(u, "1_accurate", pol)]
             style = {"linestyle": "--"} if pol == "fb_only" else {}
             axes[0].plot(tt, mm, color=COLORS[pol], label=pol, linewidth=1.6, **style)
@@ -195,7 +198,7 @@ def main():
         axes[0].set_ylabel("deadline misses per 100 ms")
         axes[1].set_ylabel("best-effort duty cycle d")
         axes[1].set_xlabel("time (s); dotted lines = a new task set arrives")
-        axes[0].legend(fontsize=9, ncol=4)
+        axes[0].legend(fontsize=9, ncol=3)
         fig.suptitle(f"Task churn: new task set every {SWITCH:g} s, U_per_core = {u}, accurate predictions")
         fig.tight_layout()
         fig.savefig(out / "churn_timeline.png", dpi=150)

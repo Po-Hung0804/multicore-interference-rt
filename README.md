@@ -65,16 +65,31 @@ The 512 test-set predictions are the ones used in E1 and E2, so every predicted 
 
 We generated **2,800 random task sets** for a 4-core system, the standard way in real-time research:
 
-- Utilization is split among 3–5 tasks per core with **UUniFast**, which gives an unbiased random split.
+- Utilization is split among 3–5 tasks per core on average with **UUniFast**, which gives an unbiased random split.
 - Periods are 10–200 ms, deadlines equal periods, and tasks run under partitioned Rate Monotonic.
-- Each task is matched to one test-set workload measured with 3 heavy co-runners (the other three cores), which gives it a true slowdown and a predicted one.
+- Each task is matched to one test-set workload measured with 3 heavy co-runners, which gives it a true slowdown and a predicted one.
 - We keep only task sets that are schedulable when running alone, so any later deadline miss comes from interference.
+
+E1 therefore asks what happens when three heavy best-effort co-runners are always on. E2 then throttles them.
 
 RTA then uses `C_i × s_i` as each task's execution time. We compare its verdict with the truth, which is RTA with the measured slowdown.
 
 ![E1 schedulability](data/e1/e1_schedulability.png)
 
-Using the predicted slowdown, the verdict is right for **92.4%** of task sets, compared with 75.9% when interference is ignored and 45.9% with a single worst-case slowdown. But **3.3% are still unsafe**: the analysis says they are fine, and they miss deadlines.
+| Slowdown used in RTA | Correct | Unsafe | Pessimistic |
+|---|---|---|---|
+| None (s = 1) | 75.9% | 24.1% | 0.0% |
+| Worst case for every task (2.19) | 45.9% | 0.0% | 54.1% |
+| Mean for every task (1.12) | 87.6% | 9.1% | 3.2% |
+| 90th percentile for every task (1.19) | 86.2% | 6.0% | 7.8% |
+| **Predicted per task** | **92.4%** | **3.3%** | **4.3%** |
+
+*Unsafe*: the analysis accepts a task set that misses deadlines. *Pessimistic*: it rejects one that is fine. The mean and the 90th percentile are computed from the evaluated tasks themselves, which favours those two baselines.
+
+Predicting each task's own slowdown beats every single constant, but **3.3% are still unsafe**. Two things to keep in mind about that number:
+
+- **It is an average over all utilizations**, and light or overloaded task sets are easy to judge. At 80% utilization per core the verdict is right for 79.5% of task sets, and 24 of the 123 accepted sets are unsafe.
+- **It rests on few workloads.** The test set has 62 workloads with 3 heavy co-runners, and all 2,800 task sets draw from them. Two of the 62, whose slowdown of about 2 is badly underestimated, cause 87 of the 93 unsafe verdicts. Resampling the 62 workloads moves the unsafe rate between roughly 0% and 8%, and the correct rate between 90% and 96%.
 
 ## Step 4 (E2): What if we miss a deadline anyway?
 
@@ -113,7 +128,7 @@ We also show two reference points: prediction only (d set once, never changed) a
 
 ![Feedback over time](data/e2/e2_timeline.png)
 
-Each column is a scenario: accurate predictions, predictions 20% too low, and the background load jumping 1.5× at 5 seconds. The top row is deadline misses, the bottom row is d.
+Each column is a scenario: accurate predictions, predicted interference (s − 1) 20% too low, and the background load jumping 1.5× at 5 seconds. The top row is deadline misses, the bottom row is d.
 
 - **Prediction only** (red) keeps d fixed, so the misses never stop.
 - **Counting misses** (orange) does stop the misses, but it has to miss first to find the limit, so it pushes d down to about 75%.
@@ -130,7 +145,7 @@ At 80% utilization per core:
 
 ![Unsafe ratio over time](data/e2/e2_unsafe.png)
 
-The same runs, seen another way: the share of task sets whose current d is actually unsafe. With prediction only, a quarter to half of the task sets stay unsafe for the whole run. With feedback, unsafe states disappear within half a second.
+The same runs, seen another way: the share of task sets whose current d is actually unsafe. With prediction only, a quarter to almost half of the task sets stay unsafe for the whole run. With feedback, unsafe states disappear within half a second.
 
 ### Why not just count misses?
 
@@ -140,7 +155,7 @@ Counting misses is attractive because it needs no model at all. To give it a fai
 
 Each panel is one utilization level and one scenario. Further right means more time for best-effort work; lower means fewer misses. So **the bottom right is best**. Each orange point is one setting of the miss counter; the blue star is ours, and the hollow circle is feedback without the model.
 
-Each orange line is a trade-off: tune it to miss less, and you give up best-effort time. **No setting beats ours on both axes in any of the nine panels.** At 80% utilization per core and the same d, counting misses has about 3.5× more misses. The gap is small at 70% utilization and grows with load.
+Each orange line is a trade-off: tune it to miss less, and you give up best-effort time. **No setting beats ours on both axes in any of the nine panels.** At 80% utilization per core and the same d, counting misses has 2.3× to 3.6× more misses, depending on the scenario. At 70% utilization the gap is small. A cautious miss counter can also miss less than ours, but only by giving up best-effort time: at 70% utilization the default setting misses 0.012% against our 0.028%, with d at 92% instead of 96%.
 
 The reason is the signal. A deadline miss only says *yes* or *no*, and it is rare, so the controller has to cross the limit to find it. Measuring every job tells us how close we are to the limit **without crossing it**.
 
@@ -152,26 +167,45 @@ So we ran a second experiment where a **new task set arrives every 2 seconds**.
 
 ![Task churn](data/e2_churn/churn_timeline.png)
 
-- **Without the model** (light blue, dashed), the controller knows nothing about each new task set, resets d to 1, and misses heavily until it relearns. Look at the spikes at 4 and 8 seconds.
+- **Without the model** (light blue, dashed), the controller knows nothing about each new task set, resets d to 1, and misses heavily until it relearns. Look at the spikes after each change.
 - **With the model** (dark blue), each new task set starts near the right d, so the spikes are much smaller.
+- **A constant instead of the model** (green, purple) starts every new task at the mean or the 90th percentile of all measured slowdowns. This is the fairest comparison without a model, since it already knows how much interference is typical.
 - **Counting misses** (orange) can't tell task sets apart either. After every change it misses, cuts d, and climbs back slowly, so d slides down to about 50%.
 
-Over the whole run, the model cuts deadline misses by about a third at 80% utilization per core (0.17% vs 0.25%) and by half at 85% (0.14% vs 0.28%). To be fair, this needs reasonably accurate predictions: when they are 20% too low, the advantage disappears.
+Deadline misses over the whole run, with d in brackets:
+
+| Every new task starts at | U = 80%, accurate | U = 85%, accurate | U = 80%, 20% too low | U = 85%, 20% too low |
+|---|---|---|---|---|
+| s = 1 | 0.250% (0.827) | 0.281% (0.745) | same | same |
+| Mean slowdown | 0.214% (0.821) | 0.230% (0.732) | same | same |
+| 90th percentile | 0.187% (0.811) | 0.148% (0.705) | same | same |
+| **Model's prediction (ours)** | **0.170% (0.816)** | **0.138% (0.719)** | 0.203% (0.820) | 0.189% (0.727) |
+
+- **Against starting from nothing**, the model cuts misses by about a third at 80% utilization per core and by half at 85%. It still helps when the predicted interference is 20% too low.
+- **Against the mean slowdown**, the cut is about 20% and 40%. When the predictions are 20% too low, the difference at 80% is within the noise.
+- **Against the 90th percentile**, the misses are not clearly different (95% confidence intervals include zero), and the model keeps slightly more best-effort time. When the predictions are 20% too low, the 90th percentile misses less, at a lower d.
+
+So most of the head start comes from knowing roughly how much interference to expect. Knowing it *per task* adds a smaller gain on top.
 
 ## Takeaways
 
-- **Per-task prediction** makes the admission decision far more accurate than ignoring interference or assuming the worst case, before anything runs.
-- **Feedback** is what keeps deadlines safe at run time, including when the environment changes.
-- **Measuring every job** beats counting misses: about the same miss rate, with much more time left for background work.
-- **The model** gives feedback a head start, which matters most when tasks keep changing.
+- **Per-task prediction** makes the admission decision more accurate than ignoring interference (92% vs 76% correct), assuming the worst case (46%), or using one average slowdown (88%), before anything runs.
+- **Feedback** is what brings deadline misses close to zero at run time, including when the environment changes.
+- **Measuring every job** beats counting misses: at high load, about the same miss rate with much more time left for background work.
+- **The model** gives feedback a head start, which matters most when tasks keep changing. A cautious constant gets close to it.
 
 ## Limitations and future work
 
 - **Simulation.** Slowdowns are measured on hardware, but scheduling is simulated. The next step is a real-time kernel with a bandwidth regulator such as MemGuard or Intel RDT.
 - **Duty-cycle model.** We model throttling as a time-weighted average of interfered and solo speed. It ignores cache warm-up after background work pauses.
+- **Where interference comes from.** We assume it comes only from best-effort work, and that it stops when that work is paused. Interference between the real-time tasks themselves, and cache reloads after preemption, are not modelled.
+- **Known execution times.** The controller knows each task's solo time exactly and every job runs for exactly that long. With real variation, a short job would look like a low slowdown.
+- **No safety margin.** The measured slowdown is a median, not a worst case, and the simulator adds 3% random jitter per job while RTA assumes none. This jitter causes most of the misses that remain after start-up. A margin on s would remove many of them at the cost of a lower d.
+- **Very low d.** Below d = 0.2 the controller stops learning, because interference is too weak to measure. A task set whose slowdown is overestimated can stay throttled more than it needs.
 - **Synthetic timing.** Only the slowdown ratio is measured; execution times and periods are generated, as is standard for task set generation.
 - **Energy.** All measurements ran plugged in at maximum performance. Power limits lower the CPU frequency and could change the interference.
 - **Model selection.** Hyperparameters were picked on the same 20% split used for testing, so the reported error is slightly optimistic; a separate validation split would fix this.
+- **Known workloads.** No configuration is in both training and test data, but each test workload also appears in the training data with other co-runners. The reported error is for a known task under new interference, not for a task the model has never seen.
 - **One platform.** The model has to be retrained for each chip.
 
 ## Running the code
@@ -179,6 +213,8 @@ Over the whole run, the model cuts deadline misses by about a third at 80% utili
 ```bash
 # Model: train XGBoost on measurements.csv; writes model/results.csv (test-set predictions)
 #        and slowdown_model.joblib. Run the notebook model/training.ipynb.
+#        measurements.csv is not in the repository; L0/run_grid.py writes it to L0/data/l0/,
+#        copy it to model/ first.
 
 # E1: generate task sets and check schedulability
 python e1/generate_data.py model/results.csv --cores 4 --sets 200 --out data/e1
@@ -191,7 +227,7 @@ python e2/feedback_e1.py data/e1/tasksets.csv --util 0.7,0.8,0.85 --sets 100 --o
 python e2/change_task_every_2s.py data/e1/tasksets.csv --util 0.7,0.8,0.85 --runs 100 --out data/e2_churn
 ```
 
-Requirements: Python 3.10+, `numpy`, `pandas`, `matplotlib`, `xgboost`; a C++17 compiler for the microbenchmark (see `L0/README.md`).
+Requirements: Python 3.10+, `numpy`, `pandas`, `matplotlib`, `scikit-learn`, `xgboost`, `joblib`; a C++17 compiler for the microbenchmark (see `L0/README.md`).
 
 ## License
 

@@ -1,8 +1,8 @@
-"""gen_tasksets.py — generate E1 task sets from the model's results.csv (no verdicts).
+"""generate_data.py — generate E1 task sets from the model's results.csv (no verdicts).
 
 Usage:
-    python e1/gen_tasksets.py data/model/results.csv
-    python e1/gen_tasksets.py data/model/results.csv --cores 4 --sets 200 --out data/e1
+    python e1/generate_data.py model/results.csv
+    python e1/generate_data.py model/results.csv --cores 4 --sets 200 --out data/e1
 
 Input
     results.csv with measured_slowdown, predicted_slowdown (or s_true, s_*),
@@ -11,7 +11,7 @@ Input
 
 One task set
     * M cores (--cores), partitioned, tasks sorted by period on each core (RM priority)
-    * 3-5 tasks per core; utilizations from UUniFast-Discard (total U*M, each <= 1)
+    * 3-5 tasks per core on average (M times a random 3-5); utilizations from UUniFast-Discard (total U*M, each <= 1)
     * periods from {10, 20, 50, 100, 200} ms, implicit deadline D = P, C = u * P (solo time)
     * placed on cores by worst-fit decreasing utilization
     * each task gets one random row of results.csv: its features, s_true, predictions
