@@ -56,8 +56,10 @@ The two categorical inputs are one-hot encoded. The data is split 80/20 into 2,0
 
 | Model | MAE | RMSE |
 |---|---|---|
-| **XGBoost** | **0.0357** | **0.0999** |
+| **XGBoost** | **0.0816** | **0.3666** |
 | Linear regression | 0.1491 | 0.4668 |
+
+The XGBoost row is computed from the predictions in `model/results.csv`; the linear regression row is from the notebook run. Two test rows with a measured slowdown above 7, both predicted at about 2, dominate the XGBoost RMSE: without them the MAE is 0.0608 and the RMSE is 0.1455. Neither row is used in E1 or E2.
 
 The 512 test-set predictions are the ones used in E1 and E2, so every predicted slowdown in the experiments below comes from data the model never trained on.
 
