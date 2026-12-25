@@ -290,12 +290,13 @@ def main():
                 continue
             draws.append({**{f"prediction {k}": v for k, v in plain.items()}, **{f"triage {k}": v for k, v in tri.items()},
                           "gain in correct_%": tri["correct_%"] - plain["correct_%"]})
-        if not draws:
-            raise SystemExit("bootstrap skipped: every draw had too few calibration rows")
-        q = pd.DataFrame(draws).quantile([0.025, 0.5, 0.975]).T
-        q.columns = ["2.5%", "median", "97.5%"]
-        print(f"\n== {len(draws)} bootstrap draws of the workloads and calibration rows, {len(sub)} task sets each ==")
-        print(q.round(2).to_string())
+        if draws:
+            q = pd.DataFrame(draws).quantile([0.025, 0.5, 0.975]).T
+            q.columns = ["2.5%", "median", "97.5%"]
+            print(f"\n== {len(draws)} bootstrap draws of the workloads and calibration rows, {len(sub)} task sets each ==")
+            print(q.round(2).to_string())
+        else:
+            print("\nbootstrap skipped: every draw had too few calibration rows")
 
     try:
         import matplotlib

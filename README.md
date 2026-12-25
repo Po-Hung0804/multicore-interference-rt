@@ -245,7 +245,7 @@ The grey line is one margin for all tasks (none, 3%, 5%, 10%). Our star is below
 | **20% for new tasks, then 3%** | **0.010% (0.916)** | **0.026% (0.770)** | **0.012% (0.637)** |
 | The same, without the model (90th percentile) | 0.020% (0.912) | 0.044% (0.755) | 0.030% (0.610) |
 
-- **Compared with one margin for all tasks at the same d**, misses fall by about half. At 85% the cut is three quarters in this run, but about half on other task sets we drew. With predictions 20% too low the gain is larger.
+- **Compared with one margin for all tasks at the same d**, misses fall by about half. At 85% the cut is three quarters in this run, but about half on other task sets we drew (code not included here). With predictions 20% too low the gain is larger.
 - **The model now clearly helps.** With this margin, starting from its predictions gives both fewer misses and a higher d than starting from the 90th percentile, at every utilization and in both scenarios of this run. On other task sets at 85%, only the higher d was clear.
 - **It is not free.** Compared with no margin, d drops by 0.02 to 0.08.
 - **It only helps when tasks change.** When the task set stays the same, tasks are new only once, and we found little or no gain there or when the load jumps (code not included here). A real system would also have to measure its own noise to choose the 3%.
