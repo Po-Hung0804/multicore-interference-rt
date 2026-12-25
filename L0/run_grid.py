@@ -1,9 +1,9 @@
 """
 sweep the L0 parameter grid and write data/L0/measurement.csv
 how to use (from the folder that holds microbencn.exe): 
-    python run_grid.py  # full grid  about 2-3 hours
+    python run_grid.py  # full grid  about 4 hours
     python run_grid.py --quick  # 12 rows, to check everything works
-    python run_grid.py --exe ./microbench --cores 0,1,2,3 # other machine / Linux test
+    python run_grid.py --exe ./microbench --cores 0,1,2,3 --out data/other # other machine / Linux test
 The script is resumable: rows already in measurements.csv are skipped, 
 so you can stop it and start it again 
 

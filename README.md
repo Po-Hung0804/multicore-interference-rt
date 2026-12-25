@@ -59,9 +59,9 @@ The two categorical inputs are one-hot encoded. The data is split 80/20 into 2,0
 | **XGBoost** | **0.0816** | **0.3666** |
 | Linear regression | 0.1491 | 0.4668 |
 
-The XGBoost row is computed from the predictions in `model/results.csv`; the linear regression row is from the notebook run. Two test rows with a measured slowdown above 7, both predicted at about 2, dominate the XGBoost RMSE: without them the MAE is 0.0608 and the RMSE is 0.1455. Neither row is used in E1 or E2.
+The XGBoost row is computed from the predictions in `model/results.csv`; the linear regression row is from an earlier notebook run and could not be recomputed, because its predictions were not saved. Two test rows with a measured slowdown above 7, both predicted at about 2, dominate the XGBoost RMSE: without them the MAE is 0.0608 and the RMSE is 0.1455. Neither row is used in E1 or E2.
 
-The 512 test-set predictions are the ones used in E1 and E2, so every predicted slowdown in the experiments below comes from data the model never trained on.
+E1 and E2 draw only from these 512 test-set predictions (the 62 with 3 heavy co-runners), so every predicted slowdown in the experiments below comes from data the model never trained on.
 
 ## Step 3 (E1): Is the task set schedulable?
 
@@ -88,10 +88,10 @@ RTA then uses `C_i × s_i` as each task's execution time. We compare its verdict
 
 *Unsafe*: the analysis accepts a task set that misses deadlines. *Pessimistic*: it rejects one that is fine. The mean and the 90th percentile are computed from the evaluated tasks themselves, which favours those two baselines.
 
-Predicting each task's own slowdown beats every single constant, but **3.3% are still unsafe**. Two things to keep in mind about that number:
+Predicting each task's own slowdown is more accurate than any single constant (the best possible one reaches 87.8%), but **3.3% are still unsafe**. Two things to keep in mind about that number:
 
-- **It is an average over all utilizations**, and light or overloaded task sets are easy to judge. At 80% utilization per core the verdict is right for 79.5% of task sets, and 24 of the 123 accepted sets are unsafe.
-- **It rests on few workloads.** The test set has 62 workloads with 3 heavy co-runners, and all 2,800 task sets draw from them. Two of the 62, whose slowdown of about 2 is badly underestimated, cause 87 of the 93 unsafe verdicts. Resampling the 62 workloads moves the unsafe rate between roughly 0% and 8%, and the correct rate between 90% and 96%.
+- **It is an average over all utilizations**, and light or overloaded task sets are easy to judge. At 80% utilization per core the verdict is right for 79.5% of task sets, and 24 of the 123 accepted sets are unsafe. At 85% it is right for 75.5%, mostly because it rejects sets that are fine.
+- **It rests on few workloads.** The test set has 62 workloads with 3 heavy co-runners, and all 2,800 task sets draw from them. Two of the 62, whose slowdown of about 2 is badly underestimated, cause 87 of the 93 unsafe verdicts. Resampling the 62 workloads (95% bootstrap range) moves the unsafe rate between roughly 0% and 8%, and the correct rate between 90% and 96%.
 
 ## Step 4 (E2): What if we miss a deadline anyway?
 
@@ -147,7 +147,7 @@ At 80% utilization per core:
 
 ![Unsafe ratio over time](data/e2/e2_unsafe.png)
 
-The same runs, seen another way: the share of task sets whose current d is actually unsafe. With prediction only, a quarter to almost half of the task sets stay unsafe for the whole run. With feedback, unsafe states disappear within half a second.
+The same runs, seen another way: the share of task sets whose current d is actually unsafe. With prediction only, a quarter to almost half of the task sets stay unsafe for the whole run. With feedback, unsafe states almost disappear within half a second.
 
 ### Why not just count misses?
 
@@ -184,10 +184,10 @@ Deadline misses over the whole run, with d in brackets:
 | **Model's prediction (ours)** | **0.170% (0.816)** | **0.138% (0.719)** | 0.203% (0.820) | 0.189% (0.727) |
 
 - **Against starting from nothing**, the model cuts misses by about a third at 80% utilization per core and by half at 85%. It still helps when the predicted interference is 20% too low.
-- **Against the mean slowdown**, the cut is about 20% and 40%. When the predictions are 20% too low, the difference at 80% is within the noise.
-- **Against the 90th percentile**, the misses are not clearly different (95% confidence intervals include zero), and the model keeps slightly more best-effort time. When the predictions are 20% too low, the 90th percentile misses less, at a lower d.
+- **Against the mean slowdown**, the cut is about 20% and 40%. When the predictions are 20% too low, the difference at 80% is within the noise of this run.
+- **Against the 90th percentile**, the misses are not clearly different in this run (95% confidence intervals include zero), and the model keeps slightly more best-effort time. When the predictions are 20% too low, the 90th percentile misses less, at a lower d.
 
-So most of the head start comes from knowing roughly how much interference to expect. Knowing it *per task* adds a smaller gain on top.
+So a typical value (the mean) gives a bit less than half of the model's head start over s = 1. A cautious one (the 90th percentile) gives most of it, at a slightly lower d.
 
 ## Takeaways
 
@@ -202,8 +202,8 @@ So most of the head start comes from knowing roughly how much interference to ex
 - **Duty-cycle model.** We model throttling as a time-weighted average of interfered and solo speed. It ignores cache warm-up after background work pauses.
 - **Where interference comes from.** We assume it comes only from best-effort work, and that it stops when that work is paused. Interference between the real-time tasks themselves, and cache reloads after preemption, are not modelled.
 - **Known execution times.** The controller knows each task's solo time exactly and every job runs for exactly that long. With real variation, a short job would look like a low slowdown.
-- **No safety margin.** The measured slowdown is a median, not a worst case, and the simulator adds 3% random jitter per job while RTA assumes none. This jitter causes most of the misses that remain after start-up. A margin on s would remove many of them at the cost of a lower d.
-- **Very low d.** Below d = 0.2 the controller stops learning, because interference is too weak to measure. A task set whose slowdown is overestimated can stay throttled more than it needs.
+- **No safety margin.** The measured slowdown is a median, not a worst case, so "unsafe" in E1 means unsafe at the median slowdown. The simulator adds 3% random jitter per job while RTA assumes none. This jitter causes most of the misses that remain after start-up. A margin on s would remove many of them at the cost of a lower d.
+- **Very low d.** Below d = 0.2 the controller can raise its estimates after a miss but no longer lowers them, because interference is too weak to measure. A task set whose slowdown is overestimated can stay throttled more than it needs.
 - **Synthetic timing.** Only the slowdown ratio is measured; execution times and periods are generated, as is standard for task set generation.
 - **Energy.** All measurements ran plugged in at maximum performance. Power limits lower the CPU frequency and could change the interference.
 - **Model selection.** Hyperparameters were picked on the same 20% split used for testing, so the reported error is slightly optimistic; a separate validation split would fix this.

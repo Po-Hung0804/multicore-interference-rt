@@ -13,7 +13,7 @@
    This laptop's L3 is 20 MB. The grid's working sets (256 KB – 256 MB) reach well past it.
 3. Smoke test, about 1 minute: `python run_grid.py --quick`
    Roughly expect, at 128 MB with 9 heavy co-runners: gather and chase K=16 clearly above 1.3, chase K=1 near 1.2; 1 MB rows near 1.0.
-4. Full run, about 3–4 hours: `python run_grid.py`
+4. Full run, about 4 hours: `python run_grid.py`
    It can be stopped and restarted; finished rows are skipped. A folder holds one set of settings: restarting with other `--cores`, `--reps`, `--target-ms` or `--seed` is refused, so pass a new `--out` for those, and on another machine.
 
 To build the exe: `g++ -O2 -std=c++17 microbench.cpp -o microbench.exe`, or MSVC `cl /O2 /EHsc /std:c++17 microbench.cpp`. Never use fast-math.
