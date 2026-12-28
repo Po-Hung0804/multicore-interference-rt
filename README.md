@@ -153,6 +153,12 @@ Every 100 ms the controller:
 
 The model's prediction is only the starting point. Feedback takes it from there.
 
+**Optional margin in the Plan step.** The slowdown that RTA uses for each task is
+
+> α × predicted slowdown × margin
+
+The basic controller uses no margin (1.00), and so do the main results below. The [task-change experiment](#extra-care-only-for-new-tasks) also tests a version with a margin of 1.20 until a task's first usable measurement, and 1.03 after it. Only the Plan step changes: throttling, measuring and correcting stay the same. A larger margin means fewer misses but a lower d, and we found little or no gain when the task set stays the same.
+
 The evaluation is a **measurement-driven simulation**: the slowdowns come from our hardware measurements, and the scheduling runs in a simulator we wrote, so we can test many task sets under controlled scenarios.
 
 ### Three controllers, each adding one thing
