@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 310" font-family="Segoe UI, Helvetica, Arial, sans-serif" text-anchor="middle" role="img" aria-label="Measure, predict, decide, and run. When unsure, measure the task that matters most and decide again. While running, every job corrects the estimate.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#59636e"/></marker></defs>
+<rect width="920" height="310" rx="10" fill="#ffffff"/>
+<rect x="20" y="70" width="180" height="90" rx="8" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/><text x="110.0" y="100" font-size="18" font-weight="700" fill="#1f2328">1. Measure</text><text x="110.0" y="124" font-size="15" fill="#59636e">2,560 hardware</text><text x="110.0" y="144" font-size="15" fill="#59636e">configurations</text>
+<rect x="250" y="70" width="180" height="90" rx="8" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/><text x="340.0" y="100" font-size="18" font-weight="700" fill="#1f2328">2. Predict</text><text x="340.0" y="124" font-size="15" fill="#59636e">slowdown per task</text><text x="340.0" y="144" font-size="15" fill="#59636e">(XGBoost)</text>
+<rect x="480" y="70" width="180" height="90" rx="8" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/><text x="570.0" y="100" font-size="18" font-weight="700" fill="#1f2328">3. Decide</text><text x="570.0" y="124" font-size="15" fill="#59636e">is the task set</text><text x="570.0" y="144" font-size="15" fill="#59636e">schedulable?</text>
+<rect x="720" y="70" width="180" height="90" rx="8" fill="#e8f1fc" stroke="#2a78d6" stroke-width="1.5"/><text x="810.0" y="100" font-size="18" font-weight="700" fill="#1f2328">4. Run</text><text x="810.0" y="124" font-size="15" fill="#59636e">throttle background</text><text x="810.0" y="144" font-size="15" fill="#59636e">work when needed</text>
+<rect x="470" y="220" width="200" height="70" rx="8" fill="#e8f1fc" stroke="#2a78d6" stroke-width="1.5"/><text x="570.0" y="250" font-size="18" font-weight="700" fill="#1f2328">Measure one task</text><text x="570.0" y="274" font-size="15" fill="#59636e">the one that matters most</text>
+<path d="M200 115H248" fill="none" stroke="#59636e" stroke-width="2" marker-end="url(#a)"/>
+<path d="M430 115H478" fill="none" stroke="#59636e" stroke-width="2" marker-end="url(#a)"/>
+<path d="M660 115H718" fill="none" stroke="#59636e" stroke-width="2" marker-end="url(#a)"/>
+<text x="689" y="105" font-size="15" font-style="italic" fill="#1f2328" text-anchor="middle">accept</text>
+<path d="M545 160V218" fill="none" stroke="#59636e" stroke-width="2" marker-end="url(#a)"/>
+<path d="M595 220V162" fill="none" stroke="#59636e" stroke-width="2" marker-end="url(#a)"/>
+<text x="535" y="195" font-size="15" font-style="italic" fill="#1f2328" text-anchor="end">unsure</text>
+<text x="605" y="195" font-size="15" font-style="italic" fill="#1f2328" text-anchor="start">decide again</text>
+<path d="M850 70V38H770V68" fill="none" stroke="#59636e" stroke-width="2" marker-end="url(#a)"/>
+<text x="810" y="26" font-size="15" font-style="italic" fill="#1f2328" text-anchor="middle">every job corrects the estimate</text>
+</svg>

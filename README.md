@@ -15,15 +15,7 @@ We predict how much each task slows down, and correct the prediction while the s
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["Measure<br/>2,560 hardware<br/>configurations"] --> B["Predict<br/>slowdown per task<br/>(XGBoost)"]
-    B --> C["Decide<br/>is the task set<br/>schedulable?"]
-    C -->|unsure| D["Measure the task<br/>that matters most"]
-    D --> C
-    C -->|accept| E["Run<br/>throttle background work"]
-    E -->|"every job corrects<br/>the estimate"| E
-```
+![Overview: measure, predict, decide, run. When unsure, measure the task that matters most and decide again. While running, every job corrects the estimate.](docs/overview.svg)
 
 ## Results
 
