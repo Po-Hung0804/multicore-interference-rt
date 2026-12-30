@@ -316,9 +316,13 @@ Requirements: Python 3.10+, `numpy`, `pandas`, `matplotlib`, `scikit-learn`, `xg
 
 ## Contributions
 
-**The team (Po-Hung Sung, Asher Wang, TsungYi Wang)** built the original project, up to commit `1494a3d`: the problem and the approach, the microbenchmark and hardware measurements (L0), the XGBoost model, the RTA experiment (E1), the feedback controller and its simulator (E2), the task-change experiment, and the first version of this README.
+The team built the original project, up to commit `1494a3d`:
 
-**Po-Hung Sung (team lead)** also directed the later work with Claude: asked for the audit and the search for new ideas, chose which changes to make and which to leave out, and decided what to merge.
+- **Po-Hung Sung (team lead):** the RTA experiment (E1), the feedback controller and its simulator (E2), the task-change experiment, and the first version of this README.
+- **Asher Wang:** the hardware measurements (L0).
+- **TsungYi Wang:** training the XGBoost model.
+
+Po-Hung Sung also directed the later work with Claude: asked for the audit and the search for new ideas, chose which changes to make and which to leave out, and decided what to merge.
 
 **Claude (Anthropic's AI model, used through Claude Code)** did the following under that direction, from commit `6c4cb51` on:
 
