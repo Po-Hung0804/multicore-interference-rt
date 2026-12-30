@@ -30,6 +30,10 @@ The project has two parts.
 
 **At run time**, a feedback cycle measures every finished job, corrects the slowdown estimates, and throttles background work just enough to keep every deadline (experiment **E2**).
 
+![Architecture: XGBoost predicts a slowdown per task, RTA turns it into a duty cycle d, the scheduler runs the tasks, and measured execution times correct the slowdown estimate](architecture.svg)
+
+*Blue boxes are steps, white boxes are data. The slowdown ratio is computed after removing the effect of d on the execution time. The figure shows the basic feedback controller; two additions are described later: [measuring a task first](#a-third-answer-measure-this-task-first) when the prediction is too uncertain to decide, and [a margin for new tasks](#extra-care-only-for-new-tasks).*
+
 ## Step 1 (L0): Measuring interference
 
 We wrote a microbenchmark (the *victim*) and timed it alone and with *co-runners* on the other cores. The platform is an Intel laptop with 6 P-cores and 4 E-cores sharing a 20 MB L3 cache, plugged in and in best-performance mode so the CPU frequency stays stable.
