@@ -318,9 +318,9 @@ Requirements: Python 3.10+, `numpy`, `pandas`, `matplotlib`, `scikit-learn`, `xg
 
 The team built the original project, up to commit `1494a3d`:
 
-- **Po-Hung Sung (team lead):** the RTA experiment (E1), the feedback controller and its simulator (E2), the task-change experiment, and the first version of this README.
+- **Po-Hung Sung (team lead):** the RTA experiment (E1, with TsungYi Wang), the feedback controller and its simulator (E2), the task-change experiment, and the first version of this README.
 - **Asher Wang:** the hardware measurements (L0).
-- **TsungYi Wang:** training the XGBoost model.
+- **TsungYi Wang:** training the XGBoost model, and the RTA experiment (E1, with Po-Hung Sung).
 
 Po-Hung Sung also directed the later work with Claude: asked for the audit and the search for new ideas, chose which changes to make and which to leave out, and decided what to merge.
 
