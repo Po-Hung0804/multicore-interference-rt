@@ -314,6 +314,21 @@ python e2/change_task_every_2s.py data/e1/tasksets.csv --util 0.7,0.8,0.85 --run
 
 Requirements: Python 3.10+, `numpy`, `pandas`, `matplotlib`, `scikit-learn`, `xgboost`, `joblib`; a C++17 compiler for the microbenchmark (see `L0/README.md`).
 
+## Contributions
+
+**The team (Po-Hung Sung, Asher Wang, TsungYi Wang)** built the original project, up to commit `1494a3d`: the problem and the approach, the microbenchmark and hardware measurements (L0), the XGBoost model, the RTA experiment (E1), the feedback controller and its simulator (E2), the task-change experiment, and the first version of this README.
+
+**Po-Hung Sung (team lead)** also directed the later work with Claude: asked for the audit and the search for new ideas, chose which changes to make and which to leave out, and decided what to merge.
+
+**Claude (Anthropic's AI model, used through Claude Code)** did the following under that direction, from commit `6c4cb51` on:
+
+- **Audit and fixes:** checked the code and reran E1 and E2, fixed the "predictions 20% too low" scenario and several smaller bugs, and recomputed the model error from `model/results.csv`.
+- **Fairer baselines:** added the constant-slowdown baselines (mean and 90th percentile).
+- **Two new methods:** proposed, implemented and tested [measuring the deciding task first](#a-third-answer-measure-this-task-first) and [the extra margin for new tasks](#extra-care-only-for-new-tasks).
+- **Writing:** the README text and figures for these changes, and the related work search.
+
+The reviews of these changes were also done by Claude agents, not by independent people. Claude took no hardware measurements: all of its results come from the team's data and simulator. Commits with Claude's work carry a `Co-Authored-By: Claude` line.
+
 ## License
 
 This project is released under the [MIT License](LICENSE).
